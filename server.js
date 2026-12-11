@@ -1,9 +1,9 @@
-// Servidor do "Vila em Chamas" — serve o jogo (pasta public/) e faz o multiplayer por WebSocket.
+// Servidor do "Vila em Chamas" — serve o jogo (arquivos na mesma pasta) e faz o multiplayer por WebSocket.
 // Sem dependências: precisa só do Node 18 ou mais novo.   Rodar:  node server.js
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const PORT = +process.env.PORT || 3000;
 const ROOT = __dirname;
-const MAX_PLAYERS = 3, MAX_ROOMS = 500, TICK_MS = 60, MAX_MSG = 4096, MAX_PRES = 2600, MAX_MSGS_PER_SEC = 40;
+const MAX_PLAYERS = 3, MAX_ROOMS = 500, TICK_MS = 60, MAX_MSG = 262144, MAX_PRES = 131072, MAX_MSGS_PER_SEC = 40;
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.css': 'text/css' };
@@ -14,7 +14,7 @@ const server = http.createServer((req, res) => {
   let u; try { u = decodeURIComponent(req.url.split('?')[0]); } catch (_) { res.writeHead(400); return res.end(); }
   if (u.endsWith('/')) u += 'index.html';
   const f = path.normalize(path.join(ROOT, u));
-  if (!f.startsWith(ROOT)) { res.writeHead(403); return res.end(); }
+  if (!f.startsWith(ROOT) || path.basename(f) === 'server.js') { res.writeHead(403); return res.end(); }
   fs.readFile(f, (e, d) => {
     if (e) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('404'); }
     res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' });
@@ -47,10 +47,10 @@ function onMessage(c, text) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'join') {
     if (c.room) return;
-    const code = String(m.room || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'vila';
+    const code = String(m.room || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40) || 'vila';
     let r = rooms.get(code);
     if (!r) { if (rooms.size >= MAX_ROOMS) { send(c, { t: 'full' }); return drop(c); } r = { clients: new Set(), dirty: false }; rooms.set(code, r); }
-    if (r.clients.size >= MAX_PLAYERS) { send(c, { t: 'full' }); return drop(c); }
+    if (r.clients.size >= (code.startsWith('duelo-') ? 2 : MAX_PLAYERS)) { send(c, { t: 'full' }); return drop(c); }
     c.room = code; c.id = crypto.randomBytes(4).toString('hex'); c.p = {};
     r.clients.add(c); r.dirty = true;
     send(c, { t: 'joined', id: c.id, n: r.clients.size });
